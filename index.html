@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Error Log Analysis Dashboard</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg: #ffffff;
+    --bg2: #f5f4f0;
+    --bg3: #eeece8;
+    --text: #1a1a18;
+    --text2: #5f5e5a;
+    --text3: #888780;
+    --border: rgba(0,0,0,0.10);
+    --border2: rgba(0,0,0,0.18);
+    --radius: 10px;
+    --radius-sm: 6px;
+    --blue: #185FA5;
+    --blue-light: #B5D4F4;
+    --coral: #D85A30;
+    --coral-light: #F0997B;
+    --red: #E24B4A;
+    --red-light: #F7C1C1;
+    --amber: #EF9F27;
+    --amber-light: #FAC775;
+    --green: #639922;
+    --green-light: #C0DD97;
+    --gray: #888780;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #1e1e1c;
+      --bg2: #2a2a28;
+      --bg3: #323230;
+      --text: #e8e6e0;
+      --text2: #b0aea8;
+      --text3: #737270;
+      --border: rgba(255,255,255,0.09);
+      --border2: rgba(255,255,255,0.16);
+      --blue-light: #0C447C;
+      --coral-light: #712B13;
+      --red-light: #501313;
+      --amber-light: #633806;
+      --green-light: #27500A;
+    }
+  }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; background: var(--bg3); color: var(--text); min-height: 100vh; padding: 2rem 1rem; }
+  .page { max-width: 960px; margin: 0 auto; }
+  .header { margin-bottom: 2rem; }
+  .header h1 { font-size: 24px; font-weight: 600; color: var(--text); margin-bottom: 4px; }
+  .header p { font-size: 14px; color: var(--text2); }
+  .header-meta { display: flex; gap: 1.5rem; margin-top: 10px; font-size: 12px; color: var(--text3); }
+  .section-label { font-size: 11px; font-weight: 600; letter-spacing: 0.09em; text-transform: uppercase; color: var(--text3); margin: 2.5rem 0 0.5rem; padding-top: 1.5rem; border-top: 0.5px solid var(--border); }
+  .section-title { font-size: 20px; font-weight: 600; color: var(--text); margin-bottom: 4px; }
+  .section-sub { font-size: 13px; color: var(--text2); margin-bottom: 1.25rem; }
+  .metric-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; margin-bottom: 1.5rem; }
+  .metric { background: var(--bg); border: 0.5px solid var(--border); border-radius: var(--radius); padding: 1rem 1.1rem; }
+  .metric-label { font-size: 12px; color: var(--text2); margin-bottom: 4px; }
+  .metric-value { font-size: 26px; font-weight: 600; color: var(--text); line-height: 1.1; }
+  .metric-sub { font-size: 11px; color: var(--text3); margin-top: 3px; }
+  .card { background: var(--bg); border: 0.5px solid var(--border); border-radius: var(--radius); padding: 1.25rem 1.5rem; margin-bottom: 1rem; }
+  .card-title { font-size: 15px; font-weight: 600; color: var(--text); margin-bottom: 3px; }
+  .card-sub { font-size: 12px; color: var(--text2); margin-bottom: 1rem; }
+  .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-bottom: 1rem; }
+  @media (max-width: 600px) { .two-col { grid-template-columns: 1fr; } }
+  .legend { display: flex; flex-wrap: wrap; gap: 14px; margin-bottom: 12px; }
+  .legend-item { display: flex; align-items: center; gap: 5px; font-size: 12px; color: var(--text2); }
+  .legend-swatch { width: 10px; height: 10px; border-radius: 2px; flex-shrink: 0; }
+  table.dt { width: 100%; border-collapse: collapse; font-size: 13px; }
+  table.dt th { font-size: 11px; font-weight: 600; color: var(--text3); text-align: left; padding: 6px 10px; border-bottom: 0.5px solid var(--border); }
+  table.dt td { padding: 8px 10px; border-bottom: 0.5px solid var(--border); color: var(--text); vertical-align: middle; }
+  table.dt tr:last-child td { border-bottom: none; }
+  .rate-track { display: inline-flex; align-items: center; gap: 6px; }
+  .rate-bar { height: 6px; border-radius: 3px; }
+  .badge { font-size: 11px; padding: 2px 8px; border-radius: 4px; font-weight: 600; white-space: nowrap; }
+  .badge-red { background: #FCEBEB; color: #791F1F; }
+  .badge-amber { background: #FAEEDA; color: #633806; }
+  .badge-green { background: #EAF3DE; color: #27500A; }
+  .insight { background: var(--bg2); border-left: 3px solid var(--blue); border-radius: 0 var(--radius-sm) var(--radius-sm) 0; padding: 0.85rem 1rem; margin: 0.75rem 0 1.25rem; font-size: 13px; color: var(--text2); line-height: 1.6; }
+  .insight strong { color: var(--text); font-weight: 600; }
+  .combo-row { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-bottom: 0.5px solid var(--border); font-size: 13px; }
+  .combo-row:last-child { border-bottom: none; }
+  .combo-partner { font-weight: 600; min-width: 60px; color: var(--text); }
+  .combo-label { color: var(--text2); flex: 2; font-size: 12px; }
+  .combo-track { flex: 1.5; background: var(--bg2); height: 6px; border-radius: 3px; overflow: hidden; min-width: 60px; }
+  .combo-fill { height: 100%; border-radius: 3px; }
+  .combo-val { min-width: 44px; text-align: right; font-size: 12px; color: var(--text3); }
+  .footer { text-align: center; font-size: 12px; color: var(--text3); margin-top: 3rem; padding-top: 1.5rem; border-top: 0.5px solid var(--border); }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <div class="header">
+    <h1>Error Log Analysis Dashboard</h1>
+    <p>File intake findings and problem partner breakdown</p>
+    <div class="header-meta">
+      <span>📁 FTP log: 58,228 files · 16 senders</span>
+      <span>🤝 Partner log: 238 partners · 135,730 records</span>
+      <span>📅 As of Jan 16, 2026</span>
+    </div>
+  </div>
+
+  <p class="section-label">Part 1</p>
+  <p class="section-title">File intake findings</p>
+  <p class="section-sub">26.1% of all submitted files contain errors — almost entirely driven by File Structure Issues</p>
+
+  <div class="metric-grid">
+    <div class="metric"><p class="metric-label">Total files sent</p><p class="metric-value">58,228</p><p class="metric-sub">across 16 senders</p></div>
+    <div class="metric"><p class="metric-label">Files with errors</p><p class="metric-value">15,185</p><p class="metric-sub">26.1% of all files</p></div>
+    <div class="metric"><p class="metric-label">File structure issues</p><p class="metric-value">15,131</p><p class="metric-sub">99.6% of all errors</p></div>
+    <div class="metric"><p class="metric-label">File name mismatches</p><p class="metric-value">54</p><p class="metric-sub">0.4% of all errors</p></div>
+  </div>
+
+  <div class="card">
+    <p class="card-title">Top senders — error volume vs. error rate</p>
+    <p class="card-sub">Bars show % of total errors contributed (left axis). Orange line shows each sender's own error rate (right axis).</p>
+    <div class="legend">
+      <div class="legend-item"><div class="legend-swatch" style="background:#185FA5"></div>% of total errors (left)</div>
+      <div class="legend-item"><div class="legend-swatch" style="background:#D85A30;border-radius:50%"></div>Sender error rate % (right)</div>
+    </div>
+    <div style="position:relative;width:100%;height:300px"><canvas id="senderChart" role="img" aria-label="Combined bar and line chart showing top 8 senders error contribution and error rate"></canvas></div>
+  </div>
+
+  <div class="insight">
+    <strong>Volume vs. quality signal:</strong> Sender 116075 drives 47% of all errors primarily because they send the most files (40.8% of total) — their 30.2% error rate is elevated but not the worst. By contrast, sender 116074 sends only 2.5% of files yet fails 79.3% of the time. Sender 116086 has a 100% error rate across all 102 submissions — every single file fails. Top 5 senders have a 28.0% error rate vs. 16.3% for everyone else, confirming they are both high-volume and more error-prone.
+  </div>
+
+  <div class="two-col">
+    <div class="card" style="margin-bottom:0">
+      <p class="card-title">Error concentration (Pareto)</p>
+      <p class="card-sub">Cumulative % of all errors by number of senders</p>
+      <div style="position:relative;width:100%;height:220px"><canvas id="paretoChart" role="img" aria-label="Pareto curve showing top 1 sender = 47.3%, top 2 = 64.1%, top 3 = 74.5%, top 5 = 89.9% of all errors"></canvas></div>
+    </div>
+    <div class="card" style="margin-bottom:0">
+      <p class="card-title">Top 5 senders vs. rest</p>
+      <p class="card-sub">Are top senders error-prone or just high-volume?</p>
+      <div style="position:relative;width:100%;height:220px"><canvas id="compareChart" role="img" aria-label="Bar chart comparing error rates: top 5 senders 28.0% vs rest 16.3%"></canvas></div>
+    </div>
+  </div>
+
+  <div class="card" style="margin-top:1rem">
+    <p class="card-title">Top senders — detailed breakdown</p>
+    <p class="card-sub">Ranked by total error files contributed. Rate bar = error rate out of their own files.</p>
+    <table class="dt">
+      <thead><tr><th>Sender ID</th><th>Files sent</th><th>% of total files</th><th>Error files</th><th>% of all errors</th><th>Error rate</th><th>Profile</th></tr></thead>
+      <tbody>
+        <tr><td>116075</td><td>23,734</td><td>40.8%</td><td>7,175</td><td>47.3%</td><td><div class="rate-track"><span>30.2%</span><div class="rate-bar" style="width:36px;background:#185FA5"></div></div></td><td><span class="badge badge-amber">High volume</span></td></tr>
+        <tr><td>116078</td><td>11,581</td><td>19.9%</td><td>2,557</td><td>16.8%</td><td><div class="rate-track"><span>22.1%</span><div class="rate-bar" style="width:26px;background:#185FA5"></div></div></td><td><span class="badge badge-amber">High volume</span></td></tr>
+        <tr><td>116072</td><td>7,917</td><td>13.6%</td><td>1,577</td><td>10.4%</td><td><div class="rate-track"><span>19.9%</span><div class="rate-bar" style="width:24px;background:#185FA5"></div></div></td><td><span class="badge badge-amber">High volume</span></td></tr>
+        <tr><td>116080</td><td>4,178</td><td>7.2%</td><td>1,216</td><td>8.0%</td><td><div class="rate-track"><span>29.1%</span><div class="rate-bar" style="width:35px;background:#185FA5"></div></div></td><td><span class="badge badge-amber">High volume</span></td></tr>
+        <tr><td>116074</td><td>1,427</td><td>2.5%</td><td>1,131</td><td>7.4%</td><td><div class="rate-track"><span>79.3%</span><div class="rate-bar" style="width:95px;background:#E24B4A"></div></div></td><td><span class="badge badge-red">High rate ⚠</span></td></tr>
+        <tr><td>116073</td><td>6,397</td><td>11.0%</td><td>760</td><td>5.0%</td><td><div class="rate-track"><span>11.9%</span><div class="rate-bar" style="width:14px;background:#639922"></div></div></td><td><span class="badge badge-green">Low rate</span></td></tr>
+        <tr><td>116083</td><td>1,345</td><td>2.3%</td><td>496</td><td>3.3%</td><td><div class="rate-track"><span>36.9%</span><div class="rate-bar" style="width:44px;background:#E24B4A"></div></div></td><td><span class="badge badge-red">High rate ⚠</span></td></tr>
+        <tr><td>116086</td><td>102</td><td>0.2%</td><td>102</td><td>0.7%</td><td><div class="rate-track"><span>100%</span><div class="rate-bar" style="width:120px;background:#E24B4A"></div></div></td><td><span class="badge badge-red">All errors ⚠</span></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p class="section-label">Part 2</p>
+  <p class="section-title">Problem partners</p>
+  <p class="section-sub">238 unique partners · 95% have at least one error · 2,696 distinct error message types</p>
+
+  <div class="metric-grid">
+    <div class="metric"><p class="metric-label">Unique partners</p><p class="metric-value">238</p><p class="metric-sub">with data submissions</p></div>
+    <div class="metric"><p class="metric-label">Total records processed</p><p class="metric-value">~2.1B</p><p class="metric-sub">across all partner files</p></div>
+    <div class="metric"><p class="metric-label">Distinct error types</p><p class="metric-value">2,696</p><p class="metric-sub">unique error messages</p></div>
+    <div class="metric"><p class="metric-label">Partners with any error</p><p class="metric-value">227</p><p class="metric-sub">95% of all partners</p></div>
+  </div>
+
+  <div class="card">
+    <p class="card-title">Top 15 partners by total error volume</p>
+    <p class="card-sub">Color indicates error rate severity. Hover for detail.</p>
+    <div class="legend">
+      <div class="legend-item"><div class="legend-swatch" style="background:#E24B4A"></div>Error rate ≥ 80% (critical)</div>
+      <div class="legend-item"><div class="legend-swatch" style="background:#F09595"></div>Error rate 50–79%</div>
+      <div class="legend-item"><div class="legend-swatch" style="background:#EF9F27"></div>Error rate 20–49%</div>
+      <div class="legend-item"><div class="legend-swatch" style="background:#185FA5"></div>Error rate &lt; 20% (high volume)</div>
+    </div>
+    <div style="position:relative;width:100%;height:540px"><canvas id="partnerChart" role="img" aria-label="Horizontal bar chart of top 15 partners by error volume in millions of records"></canvas></div>
+  </div>
+
+  <div class="two-col">
+    <div class="card" style="margin-bottom:0">
+      <p class="card-title">Error type distribution</p>
+      <p class="card-sub">By total affected records across all partners</p>
+      <div style="position:relative;width:100%;height:270px"><canvas id="errorTypeChart" role="img" aria-label="Donut chart of error types by record volume. Product missing in master data is largest at 28%."></canvas></div>
+      <div class="legend" style="margin-top:10px;flex-direction:column;gap:5px">
+        <div class="legend-item"><div class="legend-swatch" style="background:#185FA5"></div>Missing in master data (28%)</div>
+        <div class="legend-item"><div class="legend-swatch" style="background:#D85A30"></div>Excluded SKU list (22%)</div>
+        <div class="legend-item"><div class="legend-swatch" style="background:#639922"></div>Quantity is zero (14%)</div>
+        <div class="legend-item"><div class="legend-swatch" style="background:#854F0B"></div>Duplicate records (12%)</div>
+        <div class="legend-item"><div class="legend-swatch" style="background:#3C3489"></div>Qty sold blank (7%)</div>
+        <div class="legend-item"><div class="legend-swatch" style="background:#993C1D"></div>Inventory negative (5%)</div>
+        <div class="legend-item"><div class="legend-swatch" style="background:#888780"></div>Other (12%)</div>
+      </div>
+    </div>
+    <div class="card" style="margin-bottom:0">
+      <p class="card-title">Partner error rate tiers</p>
+      <p class="card-sub">How many partners fall into each risk tier</p>
+      <div style="position:relative;width:100%;height:270px"><canvas id="tierChart" role="img" aria-label="Bar chart: 11 partners have 80-100% error rate, 27 have 50-79%, 55 have 20-49%, 89 have 1-19%, 56 near zero"></canvas></div>
+    </div>
+  </div>
+
+  <div class="card" style="margin-top:1rem">
+    <p class="card-title">Top partner × error type combinations</p>
+    <p class="card-sub">The specific partner-error pairings driving the most record-level impact</p>
+    <div id="comboList"></div>
+  </div>
+
+  <div class="card">
+    <p class="card-title">Critical partners — error rate spotlight</p>
+    <p class="card-sub">Partners where errors represent ≥ 40% of all submitted records. Bubble size reflects record volume.</p>
+    <div style="position:relative;width:100%;height:320px"><canvas id="rateChart" role="img" aria-label="Bubble chart of high-risk partners. Partner 14 has 98.2% error rate, partner 10 at 92.3%, partners 127 and 19 at ~79%."></canvas></div>
+  </div>
+
+  <div class="insight">
+    <strong>Key findings:</strong> "Product missing in master data" is the single largest error driver, affecting 227 of 238 partners and over 52M records — a systemic catalog gap, not a partner-specific failure. Partners 14 (98.2%) and 10 (92.3%) are essentially non-functional data feeds. Partners 127, 19, and 153 cluster around 73–79% error rates with distinct root causes: 127 is dominated by duplicate records, 36 and 78 by excluded/missing SKUs, 124 by blank quantity fields — each requiring a different remediation approach. The top 5 error-rate partners alone account for over 68M error records.
+  </div>
+
+  <div class="footer">Error Log Analysis · Generated Jan 2026 · Data: ftp_2026_01_16.csv &amp; sum_desc_2026_01_16.csv</div>
+</div>
+
+<script>
+const dk = matchMedia('(prefers-color-scheme: dark)').matches;
+const gc = dk ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.06)';
+const tc = dk ? '#737270' : '#888780';
+const tp = dk ? '#e8e6e0' : '#1a1a18';
+const base = { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } } };
+
+new Chart(document.getElementById('senderChart'), {
+  type: 'bar',
+  data: {
+    labels: ['116075','116078','116072','116080','116074','116073','116083','116086'],
+    datasets: [
+      { type:'bar', data:[47.3,16.8,10.4,8.0,7.4,5.0,3.3,0.7], backgroundColor:'#B5D4F4', borderColor:'#185FA5', borderWidth:1, yAxisID:'y', borderRadius:3, label:'% of total errors' },
+      { type:'line', data:[30.2,22.1,19.9,29.1,79.3,11.9,36.9,100], borderColor:'#D85A30', backgroundColor:'#D85A30', pointBackgroundColor:'#D85A30', pointRadius:5, tension:0.3, yAxisID:'y2', label:'Sender error rate %' }
+    ]
+  },
+  options: { ...base, scales: {
+    y:  { grid:{color:gc}, ticks:{color:tc, callback:v=>v+'%'}, title:{display:true,text:'% of total errors',color:tc,font:{size:11}} },
+    y2: { position:'right', min:0, max:110, grid:{display:false}, ticks:{color:'#D85A30', callback:v=>v+'%'}, title:{display:true,text:'Sender error rate',color:'#D85A30',font:{size:11}} },
+    x:  { grid:{display:false}, ticks:{color:tc} }
+  }}
+});
+
+new Chart(document.getElementById('paretoChart'), {
+  type:'line',
+  data:{ labels:['Top 1','Top 2','Top 3','Top 4','Top 5','All 16'],
+    datasets:[{ data:[47.3,64.1,74.5,82.5,89.9,100], borderColor:'#185FA5', backgroundColor:'rgba(24,95,165,0.10)', fill:true, pointBackgroundColor:'#185FA5', pointRadius:5, tension:0.3 }]
+  },
+  options:{ ...base, scales:{
+    y:{min:0,max:100,grid:{color:gc},ticks:{color:tc,callback:v=>v+'%'}},
+    x:{grid:{display:false},ticks:{color:tc}}
+  }, plugins:{ legend:{display:false}, tooltip:{callbacks:{label:c=>c.parsed.y.toFixed(1)+'% of all errors'}} }}
+});
+
+new Chart(document.getElementById('compareChart'), {
+  type:'bar',
+  data:{ labels:['Top 5 senders','All other senders'],
+    datasets:[{ data:[28.0,16.3], backgroundColor:['#B5D4F4','#C0DD97'], borderColor:['#185FA5','#639922'], borderWidth:1, borderRadius:4, label:'Error rate' }]
+  },
+  options:{ ...base, scales:{
+    y:{min:0,max:35,grid:{color:gc},ticks:{color:tc,callback:v=>v+'%'}},
+    x:{grid:{display:false},ticks:{color:tc}}
+  }, plugins:{ legend:{display:false}, tooltip:{callbacks:{label:c=>'Error rate: '+c.parsed.y.toFixed(1)+'%'}} }}
+});
+
+const partners=['124','127','36','78','19','6','85363','10','109','14','32','71','86','153','9'];
+const errVols=[21.4,17.2,15.2,14.8,10.6,10.6,9.6,9.0,8.1,7.6,7.4,7.1,5.4,5.4,5.2];
+const errRates=[45.6,78.7,42.3,37.3,78.6,5.3,22.3,92.3,11.5,98.2,4.6,48.3,20.3,73.4,16.3];
+const pCol=errRates.map(r=>r>=80?'#E24B4A':r>=50?'#F09595':r>=20?'#EF9F27':'#185FA5');
+const pBrd=errRates.map(r=>r>=80?'#A32D2D':r>=50?'#D85A30':r>=20?'#854F0B':'#0C447C');
+
+new Chart(document.getElementById('partnerChart'),{
+  type:'bar',
+  data:{ labels:partners, datasets:[{ data:errVols, backgroundColor:pCol, borderColor:pBrd, borderWidth:1, borderRadius:3, label:'Error records (M)' }] },
+  options:{ ...base, indexAxis:'y', scales:{
+    x:{grid:{color:gc},ticks:{color:tc,callback:v=>v+'M'}},
+    y:{grid:{display:false},ticks:{color:tc,font:{size:12}}}
+  }, plugins:{ legend:{display:false}, tooltip:{callbacks:{label:c=>errVols[c.dataIndex]+'M errors · '+errRates[c.dataIndex]+'% error rate'}} }}
+});
+
+new Chart(document.getElementById('errorTypeChart'),{
+  type:'doughnut',
+  data:{ labels:['Missing in master data','Excluded SKU list','Qty is zero','Duplicate records','Qty sold blank','Inventory negative','Other'],
+    datasets:[{ data:[52.3,41.8,25.6,23.2,13.2,9.3,18.9], backgroundColor:['#185FA5','#D85A30','#639922','#854F0B','#3C3489','#993C1D','#888780'], borderWidth:2, borderColor:dk?'#1e1e1c':'#fff' }]
+  },
+  options:{ ...base, cutout:'62%', plugins:{ legend:{display:false}, tooltip:{callbacks:{label:c=>c.label+': '+c.parsed.toFixed(1)+'M records'}} }}
+});
+
+new Chart(document.getElementById('tierChart'),{
+  type:'bar',
+  data:{ labels:['80–100%','50–79%','20–49%','1–19%','~0%'],
+    datasets:[{ data:[11,27,55,89,56], backgroundColor:['#E24B4A','#F09595','#EF9F27','#B5D4F4','#C0DD97'], borderColor:['#A32D2D','#D85A30','#854F0B','#185FA5','#3B6D11'], borderWidth:1, borderRadius:4, label:'Partners' }]
+  },
+  options:{ ...base, scales:{
+    y:{grid:{color:gc},ticks:{color:tc}},
+    x:{grid:{display:false},ticks:{color:tc}}
+  }, plugins:{ legend:{display:false}, tooltip:{callbacks:{label:c=>c.parsed.y+' partners'}} }}
+});
+
+const combos=[
+  {p:'P-127',e:'Duplicate records found',v:12.0,c:'#185FA5'},
+  {p:'P-36', e:'Product missing in master data',v:7.2,c:'#D85A30'},
+  {p:'P-36', e:'Excluded SKU list',v:6.7,c:'#D85A30'},
+  {p:'P-124',e:'Qty_sold should not be blank',v:6.1,c:'#854F0B'},
+  {p:'P-127',e:'Reported inventory is negative',v:5.2,c:'#185FA5'},
+  {p:'P-78', e:'Product missing in master data',v:4.6,c:'#3C3489'},
+  {p:'P-78', e:'Excluded SKU list',v:4.6,c:'#3C3489'},
+  {p:'P-19', e:'Product missing in master data',v:4.6,c:'#0F6E56'},
+  {p:'P-78', e:'Reported quantity is zero',v:4.4,c:'#3C3489'},
+  {p:'P-6',  e:'Excluded SKU list',v:3.9,c:'#993C1D'},
+];
+document.getElementById('comboList').innerHTML=combos.map(c=>`
+  <div class="combo-row">
+    <span class="combo-partner">${c.p}</span>
+    <span class="combo-label">${c.e}</span>
+    <div class="combo-track"><div class="combo-fill" style="width:${(c.v/12*100).toFixed(0)}%;background:${c.c}"></div></div>
+    <span class="combo-val">${c.v.toFixed(1)}M</span>
+  </div>`).join('');
+
+new Chart(document.getElementById('rateChart'),{
+  type:'bubble',
+  data:{ datasets:[
+    {label:'P-14', data:[{x:7.8,y:98.2,r:14}], backgroundColor:'rgba(226,75,74,0.75)', borderColor:'#A32D2D'},
+    {label:'P-10', data:[{x:9.8,y:92.3,r:14}], backgroundColor:'rgba(226,75,74,0.75)', borderColor:'#A32D2D'},
+    {label:'P-127',data:[{x:21.8,y:78.7,r:17}], backgroundColor:'rgba(240,153,123,0.75)', borderColor:'#993C1D'},
+    {label:'P-19', data:[{x:13.5,y:78.6,r:15}], backgroundColor:'rgba(240,153,123,0.75)', borderColor:'#993C1D'},
+    {label:'P-153',data:[{x:7.4,y:73.4,r:13}], backgroundColor:'rgba(240,153,123,0.75)', borderColor:'#993C1D'},
+    {label:'P-71', data:[{x:14.8,y:48.3,r:14}], backgroundColor:'rgba(239,159,39,0.75)', borderColor:'#854F0B'},
+    {label:'P-124',data:[{x:46.9,y:45.6,r:21}], backgroundColor:'rgba(239,159,39,0.75)', borderColor:'#854F0B'},
+    {label:'P-36', data:[{x:35.8,y:42.3,r:19}], backgroundColor:'rgba(239,159,39,0.75)', borderColor:'#854F0B'},
+  ]},
+  options:{ ...base, layout:{padding:20}, scales:{
+    x:{min:0,max:55,title:{display:true,text:'Total records submitted (millions)',color:tc,font:{size:11}},grid:{color:gc},ticks:{color:tc,callback:v=>v+'M'}},
+    y:{min:35,max:110,title:{display:true,text:'Error rate %',color:tc,font:{size:11}},grid:{color:gc},ticks:{color:tc,callback:v=>v+'%'}}
+  }, plugins:{ legend:{display:true,position:'right',labels:{color:tc,font:{size:11},boxWidth:10,padding:8}}, tooltip:{callbacks:{label:c=>c.dataset.label+': '+c.parsed.x+'M records, '+c.parsed.y+'% error rate'}} }}
+});
+</script>
+</body>
+</html>
